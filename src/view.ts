@@ -1,10 +1,12 @@
 import { TextFileView, WorkspaceLeaf } from 'obsidian';
+import { MapRenderer } from './renderer';
 
 export const VIEW_TYPE_GEOJSON = 'geojson-map';
 
 export class GeoJSONMapView extends TextFileView {
   private rawText = '';
-  private pre: HTMLPreElement | null = null;
+  private renderer: MapRenderer | null = null;
+  private pendingTimer: number | null = null;
 
   constructor(leaf: WorkspaceLeaf) {
     super(leaf);
@@ -30,21 +32,38 @@ export class GeoJSONMapView extends TextFileView {
     return this.rawText;
   }
 
-  setViewData(data: string, _clear: boolean): void {
+  setViewData(data: string, clear: boolean): void {
     this.rawText = data;
-    if (!this.pre) {
-      this.pre = this.contentEl.createEl('pre');
+
+    if (clear) this.disposeRenderer();
+    if (!this.renderer) {
+      this.renderer = new MapRenderer(this.contentEl);
     }
-    this.pre.setText(data);
+
+    if (this.pendingTimer !== null) window.clearTimeout(this.pendingTimer);
+    this.pendingTimer = window.setTimeout(() => {
+      this.pendingTimer = null;
+      this.renderer?.load(this.rawText);
+    }, 50);
   }
 
   clear(): void {
     this.rawText = '';
-    if (this.pre) this.pre.setText('');
   }
 
   async onClose(): Promise<void> {
+    if (this.pendingTimer !== null) {
+      window.clearTimeout(this.pendingTimer);
+      this.pendingTimer = null;
+    }
+    this.disposeRenderer();
+  }
+
+  private disposeRenderer(): void {
+    if (this.renderer) {
+      this.renderer.destroy();
+      this.renderer = null;
+    }
     this.contentEl.empty();
-    this.pre = null;
   }
 }
