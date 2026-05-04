@@ -1,4 +1,4 @@
-import maplibregl, { Map as MlMap, StyleSpecification } from 'maplibre-gl';
+import maplibregl, { Map as MlMap, MapMouseEvent, Popup, StyleSpecification } from 'maplibre-gl';
 import type { LayerSpecification, GeoJSONSource } from 'maplibre-gl';
 import { EtagMismatch, PMTiles, Protocol } from 'pmtiles';
 import type { RangeResponse, Source } from 'pmtiles';
@@ -172,11 +172,35 @@ function parseGeoJSON(text: string): ParseResult {
   return { ok: false, reason: `Unsupported type: ${String(type)}` };
 }
 
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderPropertiesHTML(properties: GeoJsonProperties): string {
+  if (!properties || Object.keys(properties).length === 0) {
+    return '<em>(no properties)</em>';
+  }
+  const rows = Object.entries(properties)
+    .map(([k, v]) => {
+      const value = typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v);
+      return `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(value)}</dd>`;
+    })
+    .join('');
+  return `<dl class="geojson-popup-dl">${rows}</dl>`;
+}
+
 export class MapRenderer {
   private container: HTMLElement;
   private map: MlMap | null = null;
   private banner: HTMLDivElement | null = null;
   private currentData: FeatureCollection<Geometry, GeoJsonProperties> | null = null;
+  private popup: Popup | null = null;
+  private popupFeatureId: string | number | null = null;
 
   constructor(container: HTMLElement) {
     ensureCssInjected();
@@ -208,6 +232,7 @@ export class MapRenderer {
         const src = this.map?.getSource('geojson-data') as GeoJSONSource | undefined;
         src?.setData(data);
         this.fitToData(data);
+        this.attachPopupHandler();
       });
       return;
     }
@@ -218,6 +243,7 @@ export class MapRenderer {
   }
 
   destroy(): void {
+    this.closePopup();
     if (this.map) {
       this.map.remove();
       this.map = null;
@@ -226,6 +252,47 @@ export class MapRenderer {
     this.currentData = null;
     this.container.empty();
     this.container.classList.remove('geojson-map-container');
+  }
+
+  private attachPopupHandler(): void {
+    if (!this.map) return;
+    this.map.on('click', (e: MapMouseEvent) => this.handleMapClick(e));
+  }
+
+  private handleMapClick(e: MapMouseEvent): void {
+    if (!this.map) return;
+    const hits = this.map.queryRenderedFeatures(e.point, {
+      layers: ['gj-fill', 'gj-line', 'gj-point'],
+    });
+    if (hits.length === 0) {
+      this.closePopup();
+      return;
+    }
+    const feature = hits[0];
+    this.openPopupAt(e.lngLat, feature.properties as GeoJsonProperties, feature.id ?? null);
+  }
+
+  private openPopupAt(
+    lngLat: maplibregl.LngLat | maplibregl.LngLatLike,
+    properties: GeoJsonProperties,
+    featureId: string | number | null,
+  ): void {
+    if (!this.map) return;
+    if (!this.popup) {
+      this.popup = new maplibregl.Popup({ closeButton: true, closeOnClick: false });
+    }
+    this.popup
+      .setLngLat(lngLat)
+      .setHTML(renderPropertiesHTML(properties))
+      .addTo(this.map);
+    this.popupFeatureId = featureId;
+  }
+
+  private closePopup(): void {
+    if (this.popup) {
+      this.popup.remove();
+    }
+    this.popupFeatureId = null;
   }
 
   private fitToData(data: FeatureCollection<Geometry, GeoJsonProperties>): void {
