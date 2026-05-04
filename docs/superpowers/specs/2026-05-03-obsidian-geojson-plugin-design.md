@@ -195,6 +195,14 @@ One reusable `maplibregl.Popup` instance.
   `id`, look it up in the new data and refresh the popup content if it's
   still present, else close. If the feature has no `id`, close the popup
   unconditionally (we can't reliably re-identify it).
+- **Caveat:** MapLibre's GeoJSON source preserves numeric `Feature.id`
+  values exactly, but converts string ids to internal numeric indices
+  when rendering tiles. As a result, popup-refresh-in-place only works
+  for features with numeric ids; features with string ids will have the
+  popup close on the first external edit (because the rendered
+  `feature.id` won't match the original string id in `currentData`).
+  Acceptable for v1 — numeric ids are the common case for editor
+  workflows. v1.1 could `promoteId` from a property if needed.
 
 ## Basemap
 
