@@ -1,8 +1,10 @@
 import maplibregl, { Map as MlMap, StyleSpecification } from 'maplibre-gl';
+import type { LayerSpecification, GeoJSONSource } from 'maplibre-gl';
 import { Protocol } from 'pmtiles';
 import { layers, namedTheme } from 'protomaps-themes-base';
 import maplibreCss from 'maplibre-gl/dist/maplibre-gl.css';
 import { feature, featureCollection } from '@turf/helpers';
+import { bbox } from '@turf/bbox';
 import type {
   Feature,
   FeatureCollection,
@@ -34,6 +36,45 @@ function ensurePmtilesProtocol(): void {
   pmtilesProtocolRegistered = true;
 }
 
+const GEOJSON_LAYERS: LayerSpecification[] = [
+  {
+    id: 'gj-fill',
+    type: 'fill',
+    source: 'geojson-data',
+    filter: ['==', ['geometry-type'], 'Polygon'],
+    paint: {
+      'fill-color': '#3b82f6',
+      'fill-opacity': 0.25,
+    },
+  },
+  {
+    id: 'gj-line',
+    type: 'line',
+    source: 'geojson-data',
+    filter: [
+      'in',
+      ['geometry-type'],
+      ['literal', ['Polygon', 'LineString']],
+    ],
+    paint: {
+      'line-color': '#1d4ed8',
+      'line-width': 2,
+    },
+  },
+  {
+    id: 'gj-point',
+    type: 'circle',
+    source: 'geojson-data',
+    filter: ['==', ['geometry-type'], 'Point'],
+    paint: {
+      'circle-radius': 5,
+      'circle-color': '#ef4444',
+      'circle-stroke-color': '#ffffff',
+      'circle-stroke-width': 1.5,
+    },
+  },
+];
+
 function buildStyle(): StyleSpecification {
   return {
     version: 8,
@@ -49,10 +90,7 @@ function buildStyle(): StyleSpecification {
         data: { type: 'FeatureCollection', features: [] },
       },
     },
-    layers: [
-      ...layers('protomaps', namedTheme('light')),
-      // GeoJSON layers appended in Task 7.
-    ],
+    layers: [...layers('protomaps', namedTheme('light')), ...GEOJSON_LAYERS],
   };
 }
 
@@ -121,17 +159,28 @@ export class MapRenderer {
     }
 
     this.clearBanner();
-    this.currentData = parsed.data;
+    const data = parsed.data;
+    const isFirstLoad = this.map === null;
+    this.currentData = data;
 
-    if (!this.map) {
+    if (isFirstLoad) {
       this.map = new maplibregl.Map({
         container: this.container,
         style: buildStyle(),
         center: [0, 20],
         zoom: 1.5,
       });
+      this.map.once('load', () => {
+        const src = this.map?.getSource('geojson-data') as GeoJSONSource | undefined;
+        src?.setData(data);
+        this.fitToData(data);
+      });
+      return;
     }
-    // Source/layer/fitBounds wiring added in Task 7.
+
+    const src = this.map!.getSource('geojson-data') as GeoJSONSource | undefined;
+    src?.setData(data);
+    // Intentionally no fitBounds on subsequent loads.
   }
 
   destroy(): void {
@@ -143,6 +192,30 @@ export class MapRenderer {
     this.currentData = null;
     this.container.empty();
     this.container.classList.remove('geojson-map-container');
+  }
+
+  private fitToData(data: FeatureCollection<Geometry, GeoJsonProperties>): void {
+    if (!this.map) return;
+    if (data.features.length === 0) {
+      this.showBanner('No features');
+      return;
+    }
+    const [minX, minY, maxX, maxY] = bbox(data) as [number, number, number, number];
+    if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) {
+      return;
+    }
+    const isPoint = minX === maxX && minY === maxY;
+    if (isPoint) {
+      this.map.flyTo({ center: [minX, minY], zoom: 14, animate: false });
+    } else {
+      this.map.fitBounds(
+        [
+          [minX, minY],
+          [maxX, maxY],
+        ],
+        { padding: 40, maxZoom: 16, animate: false },
+      );
+    }
   }
 
   private showBanner(message: string): void {
