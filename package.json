@@ -1,0 +1,24 @@
+{
+  "name": "obsidian-geojson",
+  "version": "0.1.0",
+  "description": "View .geojson files as a map in Obsidian.",
+  "private": true,
+  "scripts": {
+    "dev": "bun run build.ts --watch",
+    "typecheck": "bunx tsgo --noEmit",
+    "build": "bun run build.ts --production"
+  },
+  "devDependencies": {
+    "@typescript/native-preview": "latest",
+    "@types/node": "latest",
+    "bun-types": "latest",
+    "obsidian": "latest"
+  },
+  "dependencies": {
+    "maplibre-gl": "latest",
+    "pmtiles": "latest",
+    "protomaps-themes-base": "latest",
+    "@turf/bbox": "latest",
+    "@turf/helpers": "latest"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "id": "obsidian-geojson",
+  "name": "GeoJSON",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "View .geojson files as a map.",
+  "author": "Andrew",
+  "isDesktopOnly": false
+}
