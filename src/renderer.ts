@@ -239,6 +239,7 @@ export class MapRenderer {
 
     const src = this.map!.getSource('geojson-data') as GeoJSONSource | undefined;
     src?.setData(data);
+    this.refreshPopupAfterDataChange(data);
     // Intentionally no fitBounds on subsequent loads.
   }
 
@@ -286,6 +287,25 @@ export class MapRenderer {
       .setHTML(renderPropertiesHTML(properties))
       .addTo(this.map);
     this.popupFeatureId = featureId;
+  }
+
+  private refreshPopupAfterDataChange(
+    data: FeatureCollection<Geometry, GeoJsonProperties>,
+  ): void {
+    if (!this.popup || !this.popup.isOpen()) return;
+
+    if (this.popupFeatureId === null) {
+      this.closePopup();
+      return;
+    }
+
+    const matching = data.features.find((f) => f.id === this.popupFeatureId);
+    if (!matching) {
+      this.closePopup();
+      return;
+    }
+
+    this.popup.setHTML(renderPropertiesHTML(matching.properties ?? null));
   }
 
   private closePopup(): void {
