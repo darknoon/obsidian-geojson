@@ -1,8 +1,10 @@
 import maplibregl, { Map as MlMap, StyleSpecification } from 'maplibre-gl';
 import type { LayerSpecification, GeoJSONSource } from 'maplibre-gl';
-import { Protocol } from 'pmtiles';
+import { EtagMismatch, PMTiles, Protocol } from 'pmtiles';
+import type { RangeResponse, Source } from 'pmtiles';
 import { layers, namedTheme } from 'protomaps-themes-base';
 import maplibreCss from 'maplibre-gl/dist/maplibre-gl.css';
+import { requestUrl } from 'obsidian';
 import { feature, featureCollection } from '@turf/helpers';
 import { bbox } from '@turf/bbox';
 import type {
@@ -28,10 +30,42 @@ function ensureCssInjected(): void {
   cssInjected = true;
 }
 
+/**
+ * pmtiles Source backed by Obsidian's requestUrl API. Routes range requests
+ * through Electron's main process, which bypasses renderer-level CORS — the
+ * Protomaps demo bucket (and many cloud-storage hosts) does not return
+ * Access-Control-Allow-Origin, so renderer-level fetch is blocked.
+ */
+class RequestUrlSource implements Source {
+  constructor(private readonly url: string) {}
+
+  getKey(): string {
+    return this.url;
+  }
+
+  async getBytes(offset: number, length: number, _signal?: AbortSignal, etag?: string): Promise<RangeResponse> {
+    const headers: Record<string, string> = {
+      Range: `bytes=${offset}-${offset + length - 1}`,
+    };
+    if (etag) headers['If-Match'] = etag;
+    const resp = await requestUrl({ url: this.url, headers, throw: false });
+    if (resp.status === 412 || resp.status === 416) throw new EtagMismatch();
+    if (resp.status >= 400) throw new Error(`pmtiles HTTP ${resp.status} for ${this.url}`);
+    const respHeaders = resp.headers as Record<string, string>;
+    return {
+      data: resp.arrayBuffer,
+      etag: respHeaders.etag ?? respHeaders.ETag,
+      cacheControl: respHeaders['cache-control'] ?? respHeaders['Cache-Control'],
+      expires: respHeaders.expires ?? respHeaders.Expires,
+    };
+  }
+}
+
 let pmtilesProtocolRegistered = false;
 function ensurePmtilesProtocol(): void {
   if (pmtilesProtocolRegistered) return;
   const protocol = new Protocol();
+  protocol.add(new PMTiles(new RequestUrlSource(PMTILES_URL)));
   maplibregl.addProtocol('pmtiles', protocol.tile);
   pmtilesProtocolRegistered = true;
 }
